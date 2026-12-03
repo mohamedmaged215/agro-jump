@@ -1,10 +1,15 @@
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
+import { sb, AGRO_ACCOUNTS, getAgroRole } from './auth.js';
 
 /* ===== الحراسة ===== */
-const role = sessionStorage.getItem('agro_role');
-if (!role) location.replace('index.html');
+const { data: currentAuth } = await sb.auth.getUser();
+const role = getAgroRole(currentAuth?.user);
+if (!role) {
+  location.replace('index.html');
+  throw new Error('Authentication required');
+}
+sb.auth.onAuthStateChange((event) => {
+  if (event === 'SIGNED_OUT') location.replace('index.html');
+});
 
 /* ===== أدوات ===== */
 const $  = s => document.querySelector(s);
@@ -108,7 +113,12 @@ function initSearchableSelect(selectEl) {
 /* ===== شريط المستخدم ===== */
 $('#roleBadge').textContent = role==='factory'?'المصنع':'المحل';
 $('#roleBadge').className = 'role-badge'+(role==='store'?' store':'');
-$('#logout').addEventListener('click',()=>{ sessionStorage.clear(); location.replace('index.html'); });
+$('#logout').addEventListener('click',async()=>{ 
+  const {error}=await sb.auth.signOut({scope:'local'});
+  if(error){toast('تعذّر تسجيل الخروج.',true);return;}
+  sessionStorage.removeItem('agro_role'); sessionStorage.removeItem('agro_user');
+  location.replace('index.html');
+});
 
 /* ===== القائمة ===== */
 const NAV = role==='factory' ? [
@@ -729,24 +739,23 @@ $('#savePasswordBtn').addEventListener('click', async () => {
   $('#savePasswordBtn').textContent = 'جاري الحفظ…';
   
   try {
-    const username = sessionStorage.getItem('agro_user');
-    const { data, error } = await sb.rpc('agro_change_password', {
-      p_username: username,
-      p_old_password: oldPass,
-      p_new_password: newPass
-    });
-    
-    if (error) throw error;
-    
-    if (!data) {
-      err.textContent = 'كلمة المرور الحالية غير صحيحة.';
-      err.classList.add('show');
-    } else {
-      toast('تم تغيير كلمة المرور بنجاح.');
-      $('#passwordModal').classList.remove('show');
+    if(newPass.length < 12){
+      err.textContent = 'اختر كلمة مرور جديدة لا تقل عن 12 حرفاً أو رقماً.';
+      err.classList.add('show'); return;
     }
+    const {data, error} = await sb.auth.signInWithPassword({email: AGRO_ACCOUNTS[role].email, password: oldPass});
+    if(error || getAgroRole(data.user)!==role){
+      err.textContent = 'كلمة المرور الحالية غير صحيحة.';
+      err.classList.add('show'); return;
+    }
+    const {error: changeError} = await sb.auth.updateUser({password:newPass});
+    if(changeError) throw changeError;
+    toast('تم تغيير كلمة المرور بنجاح.');
+    $('#passwordModal').classList.remove('show');
+    $('#oldPassword').value = '';
+    $('#newPassword').value = '';
   } catch (e) {
-    err.textContent = 'تعذّر تغيير كلمة المرور. يرجى إعداد دالة قاعدة البيانات أولاً.';
+    err.textContent = 'تعذّر تغيير كلمة المرور. حاول مرة أخرى.';
     err.classList.add('show');
     console.error(e);
   } finally {

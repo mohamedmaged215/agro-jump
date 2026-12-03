@@ -117,11 +117,10 @@
 </div>
 
 <script type="module">
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
+import { sb, AGRO_ACCOUNTS, getAgroRole } from './auth.js';
 
-if (sessionStorage.getItem('agro_role')) location.replace('app.html');
+const {data: currentAuth} = await sb.auth.getUser();
+if (getAgroRole(currentAuth?.user)) location.replace('app.html');
 
 let selectedUser = null, selectedRole = null;
 
@@ -172,11 +171,15 @@ async function login() {
   err.classList.remove('show');
   btn.disabled = true; btn.textContent = 'جاري التحقق…';
   try {
-    const { data, error } = await sb.rpc('agro_login', { p_username: selectedUser, p_password: password });
-    if (error) throw error;
-    if (!data) { err.textContent = 'كلمة المرور غير صحيحة.'; err.classList.add('show'); return; }
-    sessionStorage.setItem('agro_role', data);
-    sessionStorage.setItem('agro_user', selectedUser);
+    const account = AGRO_ACCOUNTS[selectedUser];
+    if (!account) { err.textContent = 'اختر نوع الدخول.'; err.classList.add('show'); return; }
+    const {data,error} = await sb.auth.signInWithPassword({email:account.email,password});
+    if(error){err.textContent='تعذّر الدخول. تأكد من كلمة المرور وحاول مرة أخرى.';err.classList.add('show');return;}
+    if(getAgroRole(data.user)!==selectedUser){
+      await sb.auth.signOut({scope:'local'});
+      err.textContent='هذا الحساب غير مصرح به.';err.classList.add('show');return;
+    }
+    document.getElementById('p').value='';
     location.replace('app.html');
   } catch(e) {
     err.textContent = 'تعذّر الاتصال. حاول مرة أخرى.';
