@@ -1,13 +1,30 @@
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+// الاتصال بـ Supabase والتحقق من الجلسة والدور
+// الإصدار مثبّت عمدًا: أي تحديث للمكتبة يتم بتغيير الرقم هنا بعد التجربة.
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.120.0';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 export const sb = createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { storageKey: 'agro-jump-auth-v1', persistSession: true, autoRefreshToken: true }
 });
-export const AGRO_ACCOUNTS = Object.freeze({
-  factory: Object.freeze({email:'factory@agro-jump.local', id:'357b35ef-2f5f-4259-97c8-92f90787d00a'}),
-  store: Object.freeze({email:'store@agro-jump.local', id:'8dbeb8bc-4b38-420a-ab79-151478005ca7'})
+
+// بريد الدخول لكل نوع حساب — المستخدم يكتب كلمة المرور فقط.
+// الصلاحيات الفعلية لا تُحدَّد هنا: تُقرأ من جدول agro_user_roles وتُطبَّق بـ RLS في القاعدة.
+export const LOGIN_EMAILS = Object.freeze({
+  factory: 'factory@agro-jump.local',
+  store: 'store@agro-jump.local'
 });
-export function getAgroRole(user) {
-  return Object.keys(AGRO_ACCOUNTS).find(role => user?.id === AGRO_ACCOUNTS[role].id) || null;
+export const ROLE_LABELS = Object.freeze({ factory: 'المصنع', store: 'المحل' });
+
+/**
+ * يرجّع { user, role } للجلسة الحالية، أو null لو لا توجد جلسة.
+ * role = null لو الحساب غير مسجَّل في agro_user_roles. يرمي خطأ لو تعذّر الاتصال.
+ */
+export async function getSessionRole() {
+  const { data, error } = await sb.auth.getSession();
+  if (error) throw error;
+  const session = data?.session;
+  if (!session) return null;
+  const res = await sb.from('agro_user_roles').select('role').maybeSingle();
+  if (res.error) throw res.error;
+  return { user: session.user, role: res.data?.role ?? null };
 }
